@@ -115,7 +115,11 @@ export class GrampsjsYtreeLineage extends GrampsjsAppStateMixin(LitElement) {
       // Date.UTC would read years 0 to 99 as 1900 to 1999
       const date = new Date(0)
       date.setUTCFullYear(year, 0, 1)
-      const options = {year: 'numeric', ...(year <= 0 && {era: 'short'})}
+      const options = {
+        year: 'numeric',
+        timeZone: 'UTC',
+        ...(year <= 0 && {era: 'short'}),
+      }
       let formatter
       try {
         formatter = new Intl.DateTimeFormat(locale.replace('_', '-'), options)

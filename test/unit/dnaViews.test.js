@@ -50,6 +50,24 @@ describe('GrampsjsYtreeLineage', () => {
     expect(box.year).toBe('≈ 50')
   })
 
+  it.each(['America/Los_Angeles', 'Europe/London', 'Asia/Tokyo'])(
+    'formats the same clade year in %s',
+    timeZone => {
+      const tz = process.env.TZ
+      process.env.TZ = timeZone
+      try {
+        const [box] = lineage([
+          clade('A', 1950),
+          clade('B', 1900),
+        ]).getChartData()
+        expect(box.year).toBe('≈ 50')
+      } finally {
+        if (tz === undefined) delete process.env.TZ
+        else process.env.TZ = tz
+      }
+    }
+  )
+
   it('counts generations from the last clade to the birth year', () => {
     const person = {
       birth_ref_index: 0,

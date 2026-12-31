@@ -26,7 +26,7 @@ describe('normalizeLocale', () => {
 
 describe('initialDomain', () => {
   it('starts on Jan 1st exactly 100 years before now', () => {
-    const now = new Date('2026-05-18')
+    const now = new Date(2026, 4, 18)
     const [start] = initialDomain(now)
     expect(start.getFullYear()).toBe(1926)
     expect(start.getMonth()).toBe(0)
@@ -34,13 +34,13 @@ describe('initialDomain', () => {
   })
 
   it('ends at the supplied date', () => {
-    const now = new Date('2026-05-18')
+    const now = new Date(2026, 4, 18)
     const [, end] = initialDomain(now)
     expect(end).toBe(now)
   })
 
   it('works across century boundaries', () => {
-    const now = new Date('2000-01-01')
+    const now = new Date(2000, 0, 1)
     const [start] = initialDomain(now)
     expect(start.getFullYear()).toBe(1900)
   })
