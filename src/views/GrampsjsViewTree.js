@@ -614,18 +614,19 @@ export class GrampsjsViewTree extends GrampsjsStaleDataMixin(GrampsjsView) {
   // A segmented control to switch between the charts
   renderTabs() {
     const charts = treeCharts()
-    const hasPluginCharts = charts.some(({pluginKey}) => pluginKey)
+    // More charts than the labels of the tabs have room for
+    const manyCharts = charts.length > 6
     const options = charts.map(({id, title, icon, iconRotate, pluginKey}) => ({
       value: id,
       label: translate(pluginKey, title, this.appState?.i18n),
       icon,
       rotate: iconRotate,
     }))
-    return html`<div id="tabs" class=${hasPluginCharts ? 'scrollable' : ''}>
+    return html`<div id="tabs" class=${manyCharts ? 'scrollable' : ''}>
       <grampsjs-pill-toggle
         muted
         icons-only-narrow
-        ?many-options=${hasPluginCharts}
+        ?many-options=${manyCharts}
         .ariaLabel="${this._('Family Tree')}"
         .options=${options}
         .selected=${this.chart}

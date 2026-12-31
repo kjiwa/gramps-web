@@ -20,6 +20,7 @@ describe('chart definitions', () => {
     expect(treeCharts().map(({id, title}) => [id, title])).toEqual([
       ['ancestor', 'Ancestor Tree'],
       ['descendant', 'Descendant Tree'],
+      ['descendantFamily', 'Family Descendant Tree'],
       ['hourglass', 'Hourglass Graph'],
       ['relationship', 'Relationship Graph'],
       ['fan', 'Fan Chart'],
@@ -125,6 +126,22 @@ describe('chart definitions', () => {
       'event_ref_list,primary_parent_family,family_list,parent_family_list'
     )
     expect(url).toContain('locale=de')
+  })
+
+  it('fetches all descendants and their partners for the family descendant tree', () => {
+    const {descendantFamily} = chartDefinitions
+    const url = chartDataUrl(
+      descendantFamily,
+      'I1',
+      chartSettingValues(descendantFamily, {}),
+      'de'
+    )
+    expect(rulesOf(url).rules).toEqual([
+      {name: 'IsDescendantFamilyOf', values: ['I1', 1]},
+    ])
+    expect(extendOf(url)).toBe(
+      'event_ref_list,primary_parent_family,family_list,parent_family_list'
+    )
   })
 
   it('fetches the people between two people for a connection', () => {

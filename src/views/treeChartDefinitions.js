@@ -11,6 +11,7 @@ import {
   mdiMagnifyMinusOutline,
   mdiMagnifyPlusOutline,
   mdiPalette,
+  mdiSitemap,
   mdiTransitConnectionVariant,
 } from '@mdi/js'
 
@@ -388,6 +389,32 @@ export const chartDefinitions = {
         .appState="${appState}"
       >
       </grampsjs-tree-chart>
+    `,
+  },
+
+  descendantFamily: {
+    title: 'Family Descendant Tree',
+    icon: mdiSitemap,
+    settings: [
+      nameDisplayFormatSetting('descendantFamilyChartNameDisplayFormat'),
+    ],
+    zoomable: true,
+    exportable: true,
+    // All descendants of the person and the partners of each of them
+    request: grampsId => ({
+      rules: {
+        rules: [{name: 'IsDescendantFamilyOf', values: [grampsId, 1]}],
+      },
+      extend: `${treeExtend},parent_family_list`,
+    }),
+    render: ({grampsId, values, data, appState}) => html`
+      <grampsjs-relationship-chart
+        grampsId=${grampsId}
+        nameDisplayFormat=${values.nameDisplayFormat}
+        .data=${data}
+        .appState="${appState}"
+      >
+      </grampsjs-relationship-chart>
     `,
   },
 
