@@ -190,6 +190,32 @@ describe('relationshipModel', () => {
       toPerson: 'C',
     })
   })
+
+  it('links siblings from their family when neither parent is known', () => {
+    // B and C have no parents recorded; the parents of D and E are not
+    // fetched; O is the only fetched child of a family without parents
+    const fNone = () =>
+      family('fNone', null, null, [childRef('B'), childRef('C')])
+    const fAway = () =>
+      family('fAway', 'P', 'Q', [childRef('D'), childRef('E')])
+    const fOne = () =>
+      family('fOne', null, null, [childRef('O'), childRef('N')])
+    const siblings = new FamilyGraph([
+      person('C', {primary_parent_family: fNone()}),
+      person('B', {primary_parent_family: fNone()}),
+      person('D', {primary_parent_family: fAway()}),
+      person('E', {primary_parent_family: fAway()}),
+      person('O', {primary_parent_family: fOne()}),
+    ])
+    const {edges} = relationshipModel(siblings)
+    const linkedFrom = handle =>
+      edges
+        .filter(edge => edge.family?.handle === handle)
+        .map(edge => edge.toPerson)
+    expect(linkedFrom('fNone')).toEqual(['B', 'C'])
+    expect(linkedFrom('fAway')).toEqual(['D', 'E'])
+    expect(edges).toHaveLength(4)
+  })
 })
 
 describe('relationshipDot', () => {
@@ -302,6 +328,33 @@ describe('layoutRelationships', () => {
     expect(r.x - s.x).toBeCloseTo(t.x - r.x)
     expect(r.x - s.x).toBeGreaterThan(190)
     expect(node('family:fRT')).toMatchObject({x: (r.x + t.x) / 2, y: r.y})
+  })
+
+  it('draws a family without parents as a marker above its children', async () => {
+    const fNone = () =>
+      family('fNone', null, null, [childRef('B'), childRef('C')])
+    const fBS = () => family('fBS', 'B', 'S')
+    const siblings = new FamilyGraph([
+      person('B', {primary_parent_family: fNone(), families: [fBS()]}),
+      person('C', {primary_parent_family: fNone()}),
+      person('S', {families: [fBS()]}),
+    ])
+    const layout = await layoutRelationships(siblings, 'B')
+    const node = key => layout.nodes.find(n => n.key === key)
+    const [marker, b, c] = ['family:fNone', 'person:B', 'person:C'].map(node)
+    expect(marker.partners).toBe(false)
+    expect(node('family:fBS').partners).toBeUndefined()
+    expect(c.y).toBe(b.y)
+    expect(marker.y).toBeLessThan(b.y - 45)
+    const links = layout.links.filter(link => link.source === marker)
+    expect(links.map(link => link.target)).toEqual([b, c])
+    for (const link of links) {
+      expect(link.points[0]).toEqual([
+        marker.x + familyMarkerPosition[0],
+        marker.y + familyMarkerPosition[1],
+      ])
+      expect(link.points.at(-1)[1]).toBeCloseTo(link.target.y - 45)
+    }
   })
 
   it('joins partners who are not next to each other with a bracket', async () => {

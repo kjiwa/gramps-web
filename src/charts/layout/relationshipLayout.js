@@ -111,7 +111,11 @@ function orderGroup(members, partnersOf) {
 // drawn as a bracket below the cards, from the inner partner to its marker
 // under the `outer` one. Each of the `edges` links a child to a
 // parent family: from the family when both parents are known, and from the
-// known parent otherwise. No two edges link the same source and child.
+// known parent otherwise. A family with no known parent and several known
+// children has a group of its own with no members, which is only the
+// family's `marker`, and its children are linked from it. `groupOfFamily`
+// has the group of each family that edges start from. No two edges link the
+// same source and child.
 export function relationshipModel(graph) {
   const people = graph.people()
   const known = handle => Boolean(handle) && graph.person(handle) !== undefined
@@ -161,6 +165,7 @@ export function relationshipModel(graph) {
 
   const groups = []
   const groupOfPerson = new Map()
+  const groupOfFamily = new Map()
   for (const person of people) {
     if (groupOfPerson.has(person.handle)) {
       continue
@@ -187,6 +192,11 @@ export function relationshipModel(graph) {
       return a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]) ? left : right
     }
     const group = {index: groups.length, members: row, families: []}
+    for (const handle of row) {
+      for (const {family} of couplesOf(handle)) {
+        groupOfFamily.set(family.handle, group)
+      }
+    }
     const familySeen = new Set()
     for (const handle of row) {
       for (const {family} of couplesOf(handle)) {
@@ -218,6 +228,32 @@ export function relationshipModel(graph) {
     }
   }
 
+  // A family with no known parent joins its known children if there are
+  // several of them
+  const siblings = new Map()
+  for (const person of people) {
+    for (const family of graph.parentFamilies(person.handle)) {
+      if (![family.father_handle, family.mother_handle].some(known)) {
+        siblings.set(family.handle, [
+          ...(siblings.get(family.handle) ?? []),
+          family,
+        ])
+      }
+    }
+  }
+  for (const [handle, [family, ...others]] of siblings) {
+    if (others.length > 0) {
+      const group = {
+        index: groups.length,
+        members: [],
+        families: [],
+        marker: family,
+      }
+      groups.push(group)
+      groupOfFamily.set(handle, group)
+    }
+  }
+
   // Families of a child that resolve to the same single parent give one
   // edge, which is Birth if the child is the parent's birth child in any of
   // them
@@ -225,15 +261,15 @@ export function relationshipModel(graph) {
   for (const person of people) {
     for (const family of graph.parentFamilies(person.handle)) {
       const parents = [family.father_handle, family.mother_handle].filter(known)
-      const couple = seen.has(family.handle)
-      if (parents.length > 0) {
+      const fromFamily = groupOfFamily.has(family.handle)
+      if (parents.length > 0 || fromFamily) {
         const edge = {
-          family: couple ? family : undefined,
-          fromPerson: couple ? undefined : parents[0],
+          family: fromFamily ? family : undefined,
+          fromPerson: fromFamily ? undefined : parents[0],
           toPerson: person.handle,
           relation: childRelation(family, person.handle, parents),
         }
-        const key = `${couple ? family.handle : edge.fromPerson}->${
+        const key = `${fromFamily ? family.handle : edge.fromPerson}->${
           person.handle
         }`
         const existing = edgesByKey.get(key)
@@ -263,18 +299,28 @@ export function relationshipModel(graph) {
     (a, b) => childIndex(a) - childIndex(b)
   )
 
+  const model = {groups, groupOfPerson, groupOfFamily, edges}
   // A child in the same group as their parents is linked by an arch
   for (const edge of edges) {
-    const source = groupOfPerson.get(
-      edge.family ? edge.family.father_handle : edge.fromPerson
-    )
+    const source = sourceGroup(model, edge)
     if (source === groupOfPerson.get(edge.toPerson)) {
       source.arch = true
     }
   }
 
-  return {groups, groupOfPerson, edges}
+  return model
 }
+
+// Returns the group that an edge starts from
+const sourceGroup = (model, edge) =>
+  edge.family
+    ? model.groupOfFamily.get(edge.family.handle)
+    : model.groupOfPerson.get(edge.fromPerson)
+
+// Returns the height of a group's row of cells: that of the cards, or of
+// the marker of a family without partners
+const rowHeight = (group, {boxHeight}) =>
+  group.marker ? 2 * markerRadius : boxHeight
 
 // Returns the space a partner group needs above and below its cards: room
 // for its brackets below and its arch above. It is the same on both sides,
@@ -295,6 +341,10 @@ const tailPort = (group, port) => (groupMargin(group) > 0 ? `s${port}` : port)
 // gap between adjacent cards, with their widths and the x of their left
 // edges relative to the left edge of the row
 function groupCells(group, {boxWidth}) {
+  if (group.marker) {
+    const width = 2 * markerRadius
+    return {cells: [{port: 'm', x: 0, width}], width}
+  }
   const cells = []
   let x = 0
   group.members.forEach((handle, i) => {
@@ -315,11 +365,16 @@ const cardX = (index, {boxWidth}) =>
   index * (boxWidth + 2 * cardPadding + gapWidth) + boxWidth / 2 + cardPadding
 
 // Returns where a family's links start, relative to the left edge of its
-// partner group's row, and the port of the cell below that point: the gap
-// between adjacent partners, or else under the outer partner's card, on the
-// side of the inner one
-function familyStart(groupFamily, options) {
-  const {left, right, adjacent, outer} = groupFamily
+// group's row, and the port of the cell below that point: the gap between
+// adjacent partners, or else under the outer partner's card, on the side of
+// the inner one, or the marker of a family without partners
+function familyStart(group, family, options) {
+  if (group.marker) {
+    return {x: markerRadius, port: 'm'}
+  }
+  const {left, right, adjacent, outer} = group.families.find(
+    groupFamily => groupFamily.family.handle === family.handle
+  )
   if (adjacent) {
     return {
       x: (cardX(left, options) + cardX(right, options)) / 2,
@@ -341,16 +396,10 @@ function edgeEnds(model, edge, options) {
   const head = `"${groupName(target)}":"p${target.members.indexOf(
     edge.toPerson
   )}":n`
-  if (edge.family) {
-    const group = model.groupOfPerson.get(edge.family.father_handle)
-    const groupFamily = group.families.find(
-      ({family}) => family.handle === edge.family.handle
-    )
-    const {port} = familyStart(groupFamily, options)
-    return {tail: `"${groupName(group)}":"${tailPort(group, port)}":s`, head}
-  }
-  const group = model.groupOfPerson.get(edge.fromPerson)
-  const port = `p${group.members.indexOf(edge.fromPerson)}`
+  const group = sourceGroup(model, edge)
+  const port = edge.family
+    ? familyStart(group, edge.family, options).port
+    : `p${group.members.indexOf(edge.fromPerson)}`
   return {tail: `"${groupName(group)}":"${tailPort(group, port)}":s`, head}
 }
 
@@ -360,31 +409,23 @@ function edgeEnds(model, edge, options) {
 // Groups that only a cycle of links reaches, which only wrong data makes,
 // start a walk of their own.
 function declarationOrder(model, options) {
-  const sourceGroup = edge =>
-    model.groupOfPerson.get(
-      edge.family ? edge.family.father_handle : edge.fromPerson
-    )
   // Where an edge leaves its group, relative to the left edge of the row
   const startX = edge => {
-    const group = sourceGroup(edge)
-    if (!edge.family) {
-      return cardX(group.members.indexOf(edge.fromPerson), options)
-    }
-    const groupFamily = group.families.find(
-      ({family}) => family.handle === edge.family.handle
-    )
-    return familyStart(groupFamily, options).x
+    const group = sourceGroup(model, edge)
+    return edge.family
+      ? familyStart(group, edge.family, options).x
+      : cardX(group.members.indexOf(edge.fromPerson), options)
   }
   const edgesOf = new Map()
   model.edges.forEach((edge, i) => {
-    const group = sourceGroup(edge)
+    const group = sourceGroup(model, edge)
     edgesOf.set(group, [...(edgesOf.get(group) ?? []), {edge, i}])
   })
   // A group can link to itself, with an arch over its row
   const reached = new Set(
     model.edges
       .map(edge => model.groupOfPerson.get(edge.toPerson))
-      .filter((target, i) => target !== sourceGroup(model.edges[i]))
+      .filter((target, i) => target !== sourceGroup(model, model.edges[i]))
   )
   const seeds = [
     ...model.groups.filter(group => !reached.has(group)),
@@ -424,7 +465,6 @@ function declarationOrder(model, options) {
 // Returns the DOT source for a relationship model, with cards of `boxWidth`
 // by `boxHeight` pixels
 export function relationshipDot(model, options = relationshipLayoutDefaults) {
-  const {boxHeight} = options
   const order = declarationOrder(model, options)
   const statements = order.groups.map(group => {
     const {cells, width} = groupCells(group, options)
@@ -440,10 +480,10 @@ export function relationshipDot(model, options = relationshipLayoutDefaults) {
       margin > 0
         ? [
             `<TR><TD COLSPAN="${cells.length}" FIXEDSIZE="TRUE" WIDTH="${width}" HEIGHT="${margin}"></TD></TR>`,
-            row(boxHeight),
+            row(rowHeight(group, options)),
             row(margin, 's'),
           ]
-        : [row(boxHeight)]
+        : [row(rowHeight(group, options))]
     return `"${groupName(
       group
     )}" [label=<<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="0">${rows.join(
@@ -483,6 +523,19 @@ function readLayout(output, model, graph, rootHandle, options) {
   for (const group of model.groups) {
     const [x, y] = centres.get(groupName(group))
     groupY.set(group, y)
+    if (group.marker) {
+      const node = {
+        key: `family:${group.marker.handle}`,
+        kind: 'family',
+        family: group.marker,
+        partners: false,
+        x: x - markerX,
+        y: y - markerY,
+      }
+      nodes.push(node)
+      nodeRowY.set(node, y)
+      families.set(group.marker.handle, node)
+    }
     const left = x - groupCells(group, options).width / 2
     group.members.forEach((handle, i) => {
       const node = {
@@ -505,7 +558,7 @@ function readLayout(output, model, graph, rootHandle, options) {
         .map((groupFamily, i) => [groupFamily, i + 1])
     )
     for (const groupFamily of group.families) {
-      const start = left + familyStart(groupFamily, options).x
+      const start = left + familyStart(group, groupFamily.family, options).x
       const node = {
         key: `family:${groupFamily.family.handle}`,
         kind: 'family',
@@ -550,7 +603,7 @@ function readLayout(output, model, graph, rootHandle, options) {
   }))
   for (const group of model.groups) {
     const row = rows[rowOfGroup(group)]
-    const extent = boxHeight / 2 + groupMargin(group)
+    const extent = rowHeight(group, options) / 2 + groupMargin(group)
     row.top = Math.min(row.top, groupY.get(group) - extent)
     row.bottom = Math.max(row.bottom, groupY.get(group) + extent)
     const [x] = centres.get(groupName(group))
@@ -614,13 +667,11 @@ function readLayout(output, model, graph, rootHandle, options) {
       points: [],
     }
     links.push(link)
-    const sourceGroup = model.groupOfPerson.get(
-      edge.family ? edge.family.father_handle : edge.fromPerson
-    )
+    const startGroup = sourceGroup(model, edge)
     const targetGroup = model.groupOfPerson.get(edge.toPerson)
-    if (sourceGroup !== targetGroup) {
+    if (startGroup !== targetGroup) {
       const [startX, startY] = linkStart(source)
-      const start = {row: rowOfGroup(sourceGroup), x: startX, y: startY}
+      const start = {row: rowOfGroup(startGroup), x: startX, y: startY}
       const end = {
         row: rowOfGroup(targetGroup),
         x: endX.get(i),

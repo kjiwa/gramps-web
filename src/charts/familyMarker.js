@@ -20,10 +20,11 @@ export const familyMarkerPosition = [-2, 0]
 // between the cards of the two partners, on a line that joins the two cards.
 // The node of a couple that is not married has a dashed outline. Partners who
 // are not next to each other are joined by a bracket, which the caller draws.
+// A family without `partners` on the chart has only its node.
 export function appendFamilyMarker(nodes, {palette = chartPalette} = {}) {
   const [x, y] = familyMarkerPosition
   nodes
-    .filter(d => !d.bracket)
+    .filter(d => !d.bracket && d.partners !== false)
     .append('line')
     .attr('class', 'partner-line')
     .attr('x1', x - halfGap)
